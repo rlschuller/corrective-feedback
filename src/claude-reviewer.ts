@@ -6,6 +6,7 @@ import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { expandHome, parseConfig } from "./config.ts";
 import type { Config } from "./config.ts";
 import type { WorkerReply, WorkerRequest, ReviewerStatus } from "./claude-protocol.ts";
+import { claudeCliUnavailable, isClaudeCli, reviewWithClaudeCli } from "./claude-cli.ts";
 import { appendRecord } from "./log.ts";
 import type { FeedbackRecord } from "./log.ts";
 import { extractText, feedbackLines, parseReview, prepareText, reviewPrompt, withAbort } from "./review.ts";
@@ -56,6 +57,8 @@ export interface ReviewerDependencies {
   runtime: (signal: AbortSignal, config: Config) => Promise<Runtime>;
   append?: typeof appendRecord;
   path?: string;
+  reviewWithClaudeCli?: typeof reviewWithClaudeCli;
+  claudeCliUnavailable?: typeof claudeCliUnavailable;
 }
 
 export async function handleWorkerRequest(request: WorkerRequest, deps: ReviewerDependencies): Promise<WorkerReply> {
@@ -70,27 +73,39 @@ export async function handleWorkerRequest(request: WorkerRequest, deps: Reviewer
   // No runtime or quota for excluded/disabled reviews. Status validates model access without a model call.
   if (request.action === "review" && !text) return { status, lines: [] };
   const signal = AbortSignal.timeout(config.timeoutMs);
-  const runtime = await withAbort(deps.runtime(signal, config), signal);
-  const model = runtime.getModel(config.provider, config.model);
-  if (!model) throw new Error(`Model not found in Pi: ${config.provider}/${config.model}`);
-  if (request.action === "status") return { status, lines: [] };
   const started = Date.now();
-  const response = await withAbort(runtime.completeSimple(model, {
-    systemPrompt: reviewPrompt(config),
-    messages: [{ role: "user", content: JSON.stringify(text!), timestamp: started }],
-    tools: [],
-  }, {
-    reasoning: config.reasoning === "off" ? undefined : config.reasoning,
-    maxTokens: config.maxOutputTokens, signal, sessionId: randomUUID(), cacheRetention: "none",
-  }), signal);
+  let response: { raw: string; responseModel?: string; usage: unknown };
+  if (isClaudeCli(config.provider)) {
+    // Uses the CLI's own login; status checks only that it starts, without a model call.
+    if (request.action === "status") {
+      const reason = await withAbort((deps.claudeCliUnavailable ?? claudeCliUnavailable)(signal), signal);
+      if (reason) throw new Error(reason);
+      return { status, lines: [] };
+    }
+    response = await withAbort((deps.reviewWithClaudeCli ?? reviewWithClaudeCli)(text!, config, signal), signal);
+  } else {
+    const runtime = await withAbort(deps.runtime(signal, config), signal);
+    const model = runtime.getModel(config.provider, config.model);
+    if (!model) throw new Error(`Model not found in Pi: ${config.provider}/${config.model}`);
+    if (request.action === "status") return { status, lines: [] };
+    const reply = await withAbort(runtime.completeSimple(model, {
+      systemPrompt: reviewPrompt(config),
+      messages: [{ role: "user", content: JSON.stringify(text!), timestamp: started }],
+      tools: [],
+    }, {
+      reasoning: config.reasoning === "off" ? undefined : config.reasoning,
+      maxTokens: config.maxOutputTokens, signal, sessionId: randomUUID(), cacheRetention: "none",
+    }), signal);
+    if (reply.stopReason !== "stop") throw new Error(`Reviewer did not finish (${reply.stopReason})`);
+    response = { raw: extractText(reply.content), responseModel: reply.responseModel, usage: reply.usage };
+  }
   signal.throwIfAborted();
-  if (response.stopReason !== "stop") throw new Error(`Reviewer did not finish (${response.stopReason})`);
-  const raw = extractText(response.content);
+  const raw = response.raw;
   const corrections = parseReview(raw, text!, config.includeSuggestions);
   const record: FeedbackRecord = {
     version: 1, id: randomUUID(), timestamp: new Date().toISOString(), host: "claude-code",
     sessionId: request.sessionId, sessionPath: request.sessionPath, userMessageId: request.userMessageId,
-    provider: config.provider, model: config.model, responseModel: response.responseModel,
+    provider: config.provider, model: config.model, ...(response.responseModel ? { responseModel: response.responseModel } : {}),
     corrections, reviewerMessages: [{ role: "assistant", content: raw }], usage: response.usage,
     durationMs: Date.now() - started,
   };

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { configPath, defaults, loadConfig } from "./config.ts";
 import type { Config } from "./config.ts";
+import { claudeCliUnavailable, isClaudeCli, reviewWithClaudeCli } from "./claude-cli.ts";
 import { appendRecord } from "./log.ts";
 import type { FeedbackRecord } from "./log.ts";
 import { extractText, feedbackLines, parseReview, prepareText, reviewPrompt, safeLine, withAbort } from "./review.ts";
@@ -14,6 +15,28 @@ interface Job {
   sessionId: string;
   sessionPath: string | null;
   ctx: ExtensionContext;
+}
+
+/** One isolated, tool-free review through Pi's model registry. */
+async function piReview(job: Job, snapshot: Config, signal: AbortSignal, started: number): Promise<{ raw: string; responseModel?: string; usage: unknown }> {
+  const model = job.ctx.modelRegistry.find(snapshot.provider, snapshot.model);
+  if (!model) throw new Error(`Model not found: ${snapshot.provider}/${snapshot.model}`);
+  if (!job.ctx.modelRegistry.hasConfiguredAuth(model)) throw new Error(`No configured authentication for ${snapshot.provider}`);
+  const response = await withAbort(job.ctx.modelRegistry.streamSimple(model, {
+    systemPrompt: reviewPrompt(snapshot),
+    messages: [{ role: "user", content: JSON.stringify(job.text), timestamp: started }],
+    tools: [],
+  }, {
+    reasoning: snapshot.reasoning === "off" ? undefined : snapshot.reasoning,
+    maxTokens: snapshot.maxOutputTokens,
+    signal,
+    // A separate routing/cache identity avoids sharing the main model's conversation.
+    sessionId: randomUUID(),
+    cacheRetention: "none",
+  }).result(), signal);
+  if (signal.aborted) throw new Error("Review timed out or was cancelled");
+  if (response.stopReason !== "stop") throw new Error(`Reviewer did not finish (${response.stopReason})`);
+  return { raw: extractText(response.content), responseModel: response.responseModel, usage: response.usage as unknown };
 }
 
 export default function correctiveFeedback(pi: ExtensionAPI): void {
@@ -36,7 +59,8 @@ export default function correctiveFeedback(pi: ExtensionAPI): void {
   }
 
   /** Why the reviewer cannot run, checked without a model call; undefined when it can. */
-  function unavailable(ctx: ExtensionContext, provider: string, id: string): string | undefined {
+  async function unavailable(ctx: ExtensionContext, provider: string, id: string): Promise<string | undefined> {
+    if (isClaudeCli(provider)) return claudeCliUnavailable(AbortSignal.timeout(30000));
     const model = ctx.modelRegistry.find(provider, id);
     if (!model) return `Model not found: ${provider}/${id}`;
     if (!ctx.modelRegistry.hasConfiguredAuth(model)) return `No configured authentication for ${provider}; use /login, then /feedback on`;
@@ -112,25 +136,12 @@ export default function correctiveFeedback(pi: ExtensionAPI): void {
     // Deliberately detached from lifecycle handlers: no delay to the main model or settlement.
     void (async () => {
       const started = Date.now();
-      const model = job.ctx.modelRegistry.find(snapshot.provider, snapshot.model);
-      if (!model) throw new Error(`Model not found: ${snapshot.provider}/${snapshot.model}`);
-      if (!job.ctx.modelRegistry.hasConfiguredAuth(model)) throw new Error(`No configured authentication for ${snapshot.provider}`);
-      const response = await withAbort(job.ctx.modelRegistry.streamSimple(model, {
-        systemPrompt: reviewPrompt(snapshot),
-        messages: [{ role: "user", content: JSON.stringify(job.text), timestamp: started }],
-        tools: [],
-      }, {
-        reasoning: snapshot.reasoning === "off" ? undefined : snapshot.reasoning,
-        maxTokens: snapshot.maxOutputTokens,
-        signal: controller.signal,
-        // A separate routing/cache identity avoids sharing the main model's conversation.
-        sessionId: randomUUID(),
-        cacheRetention: "none",
-      }).result(), controller.signal);
+      const response = isClaudeCli(snapshot.provider)
+        ? await withAbort(reviewWithClaudeCli(job.text, snapshot, controller.signal), controller.signal)
+        : await piReview(job, snapshot, controller.signal, started);
       if (epoch !== generation) return;
       if (controller.signal.aborted) throw new Error("Review timed out or was cancelled");
-      if (response.stopReason !== "stop") throw new Error(`Reviewer did not finish (${response.stopReason})`);
-      const raw = extractText(response.content);
+      const raw = response.raw;
       const corrections = parseReview(raw, job.text, snapshot.includeSuggestions);
       const record: FeedbackRecord = {
         version: 1,
@@ -176,7 +187,7 @@ export default function correctiveFeedback(pi: ExtensionAPI): void {
       return;
     }
     // Warn once at startup instead of after every turn.
-    const reason = enabled(ctx) ? unavailable(ctx, config.provider, config.model) : undefined;
+    const reason = enabled(ctx) ? await unavailable(ctx, config.provider, config.model) : undefined;
     if (reason) {
       config.enabled = false;
       ctx.ui.notify(`English feedback disabled: ${safeLine(reason)}`, "warning");
@@ -236,7 +247,7 @@ export default function correctiveFeedback(pi: ExtensionAPI): void {
       if (command === "reload") {
         await configure(ctx);
       } else if (command === "on" || command === "off") {
-        const reason = command === "on" ? unavailable(ctx, config.provider, config.model) : undefined;
+        const reason = command === "on" ? await unavailable(ctx, config.provider, config.model) : undefined;
         if (reason) {
           ctx.ui.notify(`English feedback stays off: ${safeLine(reason)}`, "warning");
           return;
@@ -256,11 +267,11 @@ export default function correctiveFeedback(pi: ExtensionAPI): void {
         const slash = value.indexOf("/");
         const provider = value.slice(0, slash);
         const model = value.slice(slash + 1);
-        if (slash < 1 || !ctx.modelRegistry.find(provider, model)) {
-          ctx.ui.notify("Use /feedback model provider/model-id (must exist in Pi's model catalog)", "warning");
+        if (slash < 1 || !model || (!isClaudeCli(provider) && !ctx.modelRegistry.find(provider, model))) {
+          ctx.ui.notify("Use /feedback model provider/model-id (from Pi's model catalog, or claude-cli/opus)", "warning");
           return;
         }
-        const reason = unavailable(ctx, provider, model);
+        const reason = await unavailable(ctx, provider, model);
         if (reason) {
           ctx.ui.notify(`English feedback: ${safeLine(reason)}`, "warning");
           return;

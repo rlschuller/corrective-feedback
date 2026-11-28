@@ -44,8 +44,9 @@ Node installation or shell-profile change is needed when Pi's managed runtime is
 The worker runs the Pi runtime from this checkout's `node_modules` (the pinned
 `@earendil-works/pi-coding-agent` 0.87.1), which reads and refreshes the same credentials as
 your installed Pi. The default Claude reviewer is **openai-codex/gpt-6.1-sol**.
-The Claude subscription is not used for reviews; Pi handles the selected provider's credentials,
-OAuth refresh, and quota. If Sol 6.1 works in Pi, no separate API key is needed here.
+By default the Claude subscription is not used for reviews; Pi handles the selected provider's
+credentials, OAuth refresh, and quota. If Sol 6.1 works in Pi, no separate API key is needed here.
+To review with Claude instead, see [Claude as the reviewer](#claude-as-the-reviewer-claude-cli).
 
 Install the local worker's dependencies once, then load this checkout as a plugin. Without
 them, the mod disables itself and asks you to run `npm ci --ignore-scripts`:
@@ -106,7 +107,7 @@ slow. A worker is also killed if the mod unloads.
 | `/feedback toggle` | Hide/show the latest corrections, like Ctrl+N |
 | `/feedback clear` | Hide corrections without deleting logs or cancelling work |
 | `/feedback last` | Redisplay the latest corrections in this runtime |
-| `/feedback model openai-codex/gpt-6.1-sol` | Validate/select a model from Pi's catalog |
+| `/feedback model openai-codex/gpt-6.1-sol` | Validate/select a model from Pi's catalog (or `claude-cli/opus`) |
 | `/feedback reload` | Cancel pending work and reload configuration |
 
 Reviews and automatic correction display are **on by default**. In the terminal, **Ctrl+N**
@@ -246,7 +247,7 @@ additional messages are skipped with a warning. Reviews have a configurable time
 |---|---|
 | `/feedback` or `/feedback status` | Show enabled state, model, config and log paths |
 | `/feedback on` / `/feedback off` | Enable/disable for this runtime; off cancels pending work |
-| `/feedback model provider/model-id` | Select another model from Pi's catalog |
+| `/feedback model provider/model-id` | Select another model from Pi's catalog, or `claude-cli/<model>` |
 | `/feedback clear` | Clear the widget; does not delete logs or cancel pending work |
 | `/feedback last` | Redisplay the most recent corrections in this runtime |
 | `/feedback reload` | Reload configuration and cancel pending reviews |
@@ -282,6 +283,34 @@ Copy `config.example.json` to the configuration path and edit it:
 Relative log paths resolve beside the config file, not against the working project.
 `~` is supported. Model IDs depend on what your Pi/provider account exposes; no silent
 fallback occurs. `reasoning` accepts off/minimal/low/medium/high (provider support varies).
+
+### Claude as the reviewer (`claude-cli`)
+
+Set `"provider": "claude-cli"` to review through the official Claude Code CLI with its own
+login (your Claude subscription or API key), in both Pi and Claude Code:
+
+```json
+{ "provider": "claude-cli", "model": "opus", "reasoning": "low" }
+```
+
+Each review runs `claude -p` once, from the system temporary directory, with the prose on stdin.
+The reviewer prompt replaces Claude Code's default system prompt; tools, MCP servers, settings
+sources (so CLAUDE.md, hooks, and plugins), skills, and session persistence are disabled. The CLI
+still adds a short environment block, about 600 input tokens per review. `--bare` is not used
+because it accepts only `ANTHROPIC_API_KEY` authentication.
+
+- `model` is passed to `--model`: an alias (`opus`, `sonnet`) or a full model ID.
+- `reasoning` maps to `--effort`: off/minimal/low run at `low` (Claude 5.5 models cannot
+  disable thinking), medium and high run as named.
+- `timeoutMs` and cancellation kill the CLI process. `maxOutputTokens` is not applied.
+- `/feedback status` and `/feedback on` only check that `claude --version` runs; a missing
+  login surfaces on the first review.
+- Logged `usage` holds the CLI's token counts (`tokens`), its API-equivalent cost estimate
+  (`costUSD`), and the subscription utilization it reports (`rateLimits`).
+
+`claude` must be on `PATH`; `CORRECTIVE_FEEDBACK_CLAUDE_BIN` overrides the binary. In a
+comparison on 75 reviews labeled by `gpt-6.1-sol`, Opus at low effort agreed on 95% of
+messages and cost about $0.0055 per review; Sonnet agreed on 92% but missed more errors.
 
 ## JSONL and privacy
 

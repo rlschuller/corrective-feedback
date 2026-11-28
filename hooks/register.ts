@@ -299,7 +299,7 @@ export const register: Register = (on) => {
     else if (command === "off") { reset($); settings.enabled = false; if (status) status.enabled = false; }
     else if (command === "on" || command === "model") {
       if (command === "model" && (!value || !/^[^/]+\/.+$/.test(value) || extra.length)) {
-        $.ui.log("Use /feedback model provider/model-id (from Pi's model catalog)");
+        $.ui.log("Use /feedback model provider/model-id (from Pi's model catalog, or claude-cli/opus)");
         return {};
       }
       reset($);

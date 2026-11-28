@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -365,7 +365,7 @@ test("model command selects Sol and rejects unknown models", async (t) => {
   await h.user();
   assert.equal(h.calls[0].model.id, "gpt-6.1-sol");
   await h.command("model openai-codex/missing");
-  assert.match(h.notices.at(-1)!, /must exist/);
+  assert.match(h.notices.at(-1)!, /model catalog/);
 });
 
 test("timeout releases the queue even when the provider ignores cancellation", async (t) => {
@@ -425,4 +425,34 @@ test("model command rejects a model without configured authentication", async (t
   assert.match(h.notices.at(-1)!, /No configured authentication for other/);
   await h.user();
   assert.equal(h.calls[0].model.provider, "openai-codex");
+});
+
+test("claude-cli provider reviews through the Claude CLI instead of Pi's model registry", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "fake-claude-"));
+  const bin = join(dir, "claude");
+  const result = JSON.stringify({ corrections: [correction] });
+  await writeFile(bin, `#!/usr/bin/env node
+process.stdin.resume().on("end", () => {
+  if (process.argv.includes("--version")) return console.log("2.1.332 (Claude Code)");
+  console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: ${JSON.stringify(result)}, usage: { output_tokens: 30 }, total_cost_usd: 0.005 }));
+});
+`);
+  await chmod(bin, 0o755);
+  const old = process.env.CORRECTIVE_FEEDBACK_CLAUDE_BIN;
+  process.env.CORRECTIVE_FEEDBACK_CLAUDE_BIN = bin;
+  t.after(async () => {
+    if (old === undefined) delete process.env.CORRECTIVE_FEEDBACK_CLAUDE_BIN;
+    else process.env.CORRECTIVE_FEEDBACK_CLAUDE_BIN = old;
+    await rm(dir, { recursive: true, force: true });
+  });
+  const h = await setup(t, { provider: "claude-cli", model: "opus" }, () => false);
+  await h.user();
+  for (let i = 0; i < 200 && !h.widgets.some(Boolean); i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(h.calls.length, 0, "Pi's model registry is not used");
+  assert.match(h.widgets.at(-1)!.join("\n"), /addressing/);
+  const record = JSON.parse(await readFile(h.log, "utf8"));
+  assert.equal(record.provider, "claude-cli");
+  assert.equal(record.usage.costUSD, 0.005);
+  await h.command("model claude-cli/sonnet");
+  assert.match(h.notices.at(-1)!, /claude-cli\/sonnet/);
 });
