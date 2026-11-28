@@ -3,8 +3,8 @@
 [← Quick start](../README.md)
 
 Selective English feedback outside the main agent's context: a Pi extension and a Claude Code
-mod backed by Pi's model runtime. Both share the reviewer prompt, filtering, parsing, and
-private JSONL writer.
+mod. Reviews go through Pi's model runtime or, with the `claude-cli` provider, the official
+Claude CLI. Both hosts share the reviewer prompt, filtering, parsing, and private JSONL writer.
 
 ## Install in Pi
 
@@ -20,7 +20,7 @@ pi install /absolute/path/to/corrective-feedback
 Run `/reload` in an existing Pi session, or start a new one. Pi loads the root `index.ts`
 entry point, displaying the extension as `corrective-feedback` rather than `src`.
 The package has no additional runtime dependencies; Pi loads the TypeScript directly. Log into your chosen provider using
-Pi's `/login`. The default reviewer is **openai-codex/gpt-6.1-sol**; no separate API key is needed
+Pi's `/login`. The default reviewer is **openai-codex/gpt-6.2-sol**; no separate API key is needed
 when that model is available through your Codex subscription.
 
 To try without installing:
@@ -36,16 +36,17 @@ Removal does not delete your configuration or logs.
 
 ## Use in Claude Code
 
-Requires **Claude Code 2.1.295+**, **Node.js 22.19+**, and Pi's existing provider
-login. The mod automatically uses Pi's managed Node at
-`${XDG_DATA_HOME:-$HOME/.local/share}/pi-node/current/bin/node` when present, otherwise
-`node` on `PATH`. An explicit `CLAUDE_CORRECTIVE_FEEDBACK_NODE` overrides both. No separate
-Node installation or shell-profile change is needed when Pi's managed runtime is available.
+Requires **Claude Code 2.1.295+**, **Node.js 22.19+**, and either Pi's existing provider
+login or, with the `claude-cli` provider, the Claude CLI's own login. The mod automatically
+uses Pi's managed Node at `${XDG_DATA_HOME:-$HOME/.local/share}/pi-node/current/bin/node`
+when present, otherwise `node` on `PATH`. An explicit `CLAUDE_CORRECTIVE_FEEDBACK_NODE`
+overrides both. No separate Node installation or shell-profile change is needed when Pi's
+managed runtime is available.
 The worker runs the Pi runtime from this checkout's `node_modules` (the pinned
 `@earendil-works/pi-coding-agent` 0.87.1), which reads and refreshes the same credentials as
-your installed Pi. The default Claude reviewer is **openai-codex/gpt-6.1-sol**.
+your installed Pi. The default Claude reviewer is **openai-codex/gpt-6.2-sol**.
 By default the Claude subscription is not used for reviews; Pi handles the selected provider's
-credentials, OAuth refresh, and quota. If Sol 6.1 works in Pi, no separate API key is needed here.
+credentials, OAuth refresh, and quota. If Sol 6.2 works in Pi, no separate API key is needed here.
 To review with Claude instead, see [Claude as the reviewer](#claude-as-the-reviewer-claude-cli).
 
 Install the local worker's dependencies once, then load this checkout as a plugin. Without
@@ -91,6 +92,8 @@ acceptance and its persisted user row**. Blocked, unmatched, fully transformed, 
 subagent, and injected prompts are skipped. Each review runs in a separate local Node worker
 using Pi's `ModelRuntime.completeSimple`: one reviewer system prompt, one JSON-encoded prose
 message, no tools, coding-agent session, project instructions, or conversation history.
+With the `claude-cli` provider, the worker runs `claude -p` instead; see
+[Claude as the reviewer](#claude-as-the-reviewer-claude-cli).
 
 Reviews run asynchronously and serially, with at most 16 waiting. Corrections appear in blue
 above the prompt even while Claude works, without replacing the spinner or another mod's
@@ -107,7 +110,7 @@ slow. A worker is also killed if the mod unloads.
 | `/feedback toggle` | Hide/show the latest corrections, like Ctrl+N |
 | `/feedback clear` | Hide corrections without deleting logs or cancelling work |
 | `/feedback last` | Redisplay the latest corrections in this runtime |
-| `/feedback model openai-codex/gpt-6.1-sol` | Validate/select a model from Pi's catalog (or `claude-cli/opus`) |
+| `/feedback model openai-codex/gpt-6.2-sol` | Validate/select a model from Pi's catalog (or `claude-cli/opus`) |
 | `/feedback reload` | Cancel pending work and reload configuration |
 
 Reviews and automatic correction display are **on by default**. In the terminal, **Ctrl+N**
@@ -143,7 +146,7 @@ so a prompt sent before that check finishes is not reviewed.
 
 Optional configuration: **`~/.pi/agent/claude-corrective-feedback.json`**. Copy
 `claude-config.example.json` there to customize it. Its schema is the same as the Pi config
-below, including the shared default model `gpt-6.1-sol`, but its default log is
+below, including the shared default model `gpt-6.2-sol`, but its default log is
 **`~/.pi/agent/corrective-feedback/claude-feedback.jsonl`**. Claude's configuration remains
 separate from Pi's; neither changes the main assistant's model.
 
@@ -157,9 +160,10 @@ may still name a deleted Node version. Run `/reload-plugins` to load the discove
 `/feedback status` (or restart Claude). `/feedback reload` rereads the worker configuration
 and runtime selection, but does not reload this plugin's source code.
 
-Node is needed for this implementation's Pi model runtime and provider authentication;
-it is not a requirement for Claude's UI hooks themselves. Removing it would require a
-replacement reviewer backend, unlike the independent Python dashboard.
+Node runs the reviewer worker: Pi's model runtime and provider authentication, or, with
+the `claude-cli` provider, the `claude -p` call. Claude's UI hooks and the independent
+Python dashboard do not need it. The worker loads Pi's package at startup for every
+provider, so `npm ci` is still needed with `claude-cli`.
 
 Workers reread configuration for each request. `/feedback reload` also resets command overrides
 and refreshes the mod's cached input limit, deadline, and displayed status. Invalid config,
@@ -188,7 +192,10 @@ describes plugin loading and supported surfaces.
    are skipped rather than attributed to the wrong session message.
 3. Make an independent, tool-free model request containing a small reviewer system prompt and
    a JSON-encoded copy of the submitted prose. This is **not** a child coding-agent session:
-   no default coding prompt, AGENTS.md, skills, tools, or Pi-subagents dependency.
+   no default coding prompt, AGENTS.md, skills, tools, or Pi-subagents dependency. With the
+   `claude-cli` provider, the request is a stripped-down `claude -p` run whose system prompt
+   is the reviewer prompt; the CLI adds a short environment block
+   ([details](#claude-as-the-reviewer-claude-cli)).
 4. Run reviews asynchronously, one at a time, while the main agent works. Pending reviews
    stay silent: no “English: reviewing…” status row or replacement of Pi's footer.
 5. Show corrections as soon as the review finishes, even while the main answer is running,
@@ -256,7 +263,8 @@ Command changes are temporary: edit the config for persistence across sessions a
 `pi --feedback-disabled` overrides automatic review for the invocation, including `/feedback on`.
 A configuration error disables reviews until fixed and reloaded. If the reviewer model is not
 in Pi's catalog or has no login, feedback turns off with one warning at startup; after `/login`,
-run `/feedback on`.
+run `/feedback on`. With `claude-cli`, startup only checks that `claude` runs; a missing Claude
+login surfaces as a warning after the first review.
 
 ## Configuration
 
@@ -270,7 +278,7 @@ Copy `config.example.json` to the configuration path and edit it:
 {
   "enabled": true,
   "provider": "openai-codex",
-  "model": "gpt-6.1-sol",
+  "model": "gpt-6.2-sol",
   "reasoning": "low",
   "includeSuggestions": false,
   "maxInputChars": 12000,
@@ -318,7 +326,7 @@ Default log: `~/.pi/agent/corrective-feedback/feedback.jsonl`.
 One line per successfully completed, valid review (including those with no corrections), with a schema version:
 
 ```json
-{"version":1,"id":"uuid","timestamp":"2026-09-28T00:00:00.000Z","sessionPath":"/path/to/session.jsonl","sessionId":"session-id","userMessageId":"entry-id","provider":"openai-codex","model":"gpt-6.1-sol","corrections":[{"kind":"error","original":"adressing","corrected":"addressing","category":"spelling","explanation":"Use a double d."}],"reviewerMessages":[{"role":"assistant","content":"{\"corrections\":[...]}"}],"usage":{},"durationMs":2000}
+{"version":1,"id":"uuid","timestamp":"2026-09-28T00:00:00.000Z","sessionPath":"/path/to/session.jsonl","sessionId":"session-id","userMessageId":"entry-id","provider":"openai-codex","model":"gpt-6.2-sol","corrections":[{"kind":"error","original":"adressing","corrected":"addressing","category":"spelling","explanation":"Use a double d."}],"reviewerMessages":[{"role":"assistant","content":"{\"corrections\":[...]}"}],"usage":{},"durationMs":2000}
 ```
 
 `reviewerMessages` contains the reviewer's full visible textual response, not reasoning,
@@ -430,14 +438,16 @@ printf '%s' '{"action":"status"}' | node --experimental-strip-types src/claude-w
 
 Tests cover parsing, filtering, private JSONL, source attribution, non-blocking lifecycle,
 immediate display, shortcut dismissal/recall, settlement ordering, queued/steering input,
-cancellation, timeouts, model selection, errors,
-and exclusion of headless/extension input. Tests mock model calls and consume no quota.
+cancellation, timeouts, model selection, errors, exclusion of headless/extension input, and the
+`claude-cli` provider (arguments, stdin-only prose, parsing, failures, and routing in both
+hosts, using a fake `claude` binary). Tests mock model calls and consume no quota.
 
 Optional live checks (consume a small amount of provider quota):
 
 ```sh
 npm run smoke                 # Sol: spelling error and preservation of “main thread”
 npm run smoke -- gpt-6-luna   # same checks with Luna
+npm run smoke -- claude-cli/opus # same checks through the Claude CLI
 python3 test/tui-smoke.py     # real Pi regular-mode TUI, widget + JSONL (Unix)
 ```
 

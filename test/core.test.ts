@@ -15,7 +15,7 @@ test("config defaults, home/relative paths and strict validation", async () => {
   assert.equal(defaults(path).enabled, true, "Automatic reviews are on by default");
   assert.equal(defaults(path).logPath, "/tmp/feedback-test/corrective-feedback/feedback.jsonl");
   assert.equal(parseConfig({ logPath: "logs/out.jsonl" }, path).logPath, "/tmp/feedback-test/logs/out.jsonl");
-  assert.equal((await loadConfig("/nonexistent-feedback-dir/config.json")).model, "gpt-6.1-sol");
+  assert.equal((await loadConfig("/nonexistent-feedback-dir/config.json")).model, "gpt-6.2-sol");
   for (const value of [null, [], { enabled: "yes" }, { timeoutMs: 0 }, { maxInputChars: 2 }, { model: "" }, { reasoning: "huge" }, { typo: 1 }]) {
     assert.throws(() => parseConfig(value));
   }

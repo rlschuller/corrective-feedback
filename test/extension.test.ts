@@ -98,7 +98,7 @@ test("review is asynchronous, isolated, linked to persisted ID, and displayed be
   await h.user();
   assert.equal(h.calls.length, 1); // The main input handler returned despite an unfinished model call.
   const call = h.calls[0];
-  assert.equal(call.model.id, "gpt-6.1-sol");
+  assert.equal(call.model.id, "gpt-6.2-sol");
   assert.deepEqual(call.context.tools, []);
   assert.equal(call.context.messages.length, 1);
   assert.equal(JSON.parse(call.context.messages[0].content), "Anything needs adressing?");
@@ -361,9 +361,9 @@ test("bad output warns after settlement without logging fabricated corrections",
 
 test("model command selects Sol and rejects unknown models", async (t) => {
   const h = await setup(t, { model: "gpt-6-luna" });
-  await h.command("model openai-codex/gpt-6.1-sol");
+  await h.command("model openai-codex/gpt-6.2-sol");
   await h.user();
-  assert.equal(h.calls[0].model.id, "gpt-6.1-sol");
+  assert.equal(h.calls[0].model.id, "gpt-6.2-sol");
   await h.command("model openai-codex/missing");
   assert.match(h.notices.at(-1)!, /model catalog/);
 });

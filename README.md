@@ -12,11 +12,10 @@ train your own flashy neural network.
 ## Quick start
 
 Just send `https://github.com/rlschuller/corrective-feedback` to your agent and
-ask it to adapt the project to your setup. I recommend using GPT Sol 6.1 or
-better to correct your English, since GPT Luna 6 is not reliable enough for
-this task. My own setup is a bit unusual: I use Pi with
-`openai-codex/gpt-6.1-sol` to correct what I write in both Claude Code and Pi,
-so technically Pi is an "obligatory" dependency. Until your agent fixes it.
+ask it to adapt the project to your setup. You can let either Pi or the Claude
+CLI correct your mistakes. If you are using OpenAI models via Pi, I
+recommend using GPT Sol 6.2 or better. In my tests, Luna is not good enough
+yet. On the Anthropic side, I recommend Opus 5.5 or better.
 
 ## Use
 

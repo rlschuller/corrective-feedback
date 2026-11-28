@@ -2,7 +2,7 @@ import { expect, mock, test } from "claude-code/testing";
 import type { TestBody } from "claude-code/testing";
 import type { WorkerRequest } from "../src/claude-protocol.ts";
 
-const STATUS = { enabled: true, provider: "openai-codex", model: "gpt-6.1-sol", maxInputChars: 12000, timeoutMs: 1000, configPath: "/tmp/config.json", logPath: "/tmp/claude-feedback.jsonl" };
+const STATUS = { enabled: true, provider: "openai-codex", model: "gpt-6.2-sol", maxInputChars: 12000, timeoutMs: 1000, configPath: "/tmp/config.json", logPath: "/tmp/claude-feedback.jsonl" };
 const CORRECTIONS = ['Correction: “adressing” → “addressing”', "  Use a double d."];
 const BAND = {
   plugin: "corrective-feedback", surface: "terminal", component: "AbovePrompt", requestId: "band",

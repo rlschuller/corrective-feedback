@@ -70,7 +70,7 @@ export function register(on) {
 import json,sys
 r=json.load(sys.stdin)
 with open({str(requests)!r},'a') as f: f.write(json.dumps(r)+'\\n')
-s={{'enabled':True,'provider':'openai-codex','model':'gpt-6.1-sol','maxInputChars':12000,'timeoutMs':1000,'configPath':'/tmp/smoke-config.json','logPath':'/tmp/smoke-feedback.jsonl'}}
+s={{'enabled':True,'provider':'openai-codex','model':'gpt-6.2-sol','maxInputChars':12000,'timeoutMs':1000,'configPath':'/tmp/smoke-config.json','logPath':'/tmp/smoke-feedback.jsonl'}}
 print(json.dumps({{'status':s,'lines':['Correction: “adressing” → “addressing”','  Use a double d.'] if r['action']=='review' else []}}))
 """)
     fake_node.chmod(0o700)
