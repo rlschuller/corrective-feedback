@@ -85,6 +85,22 @@ claude plugin disable corrective-feedback@corrective-feedback --scope user
 claude plugin uninstall corrective-feedback@corrective-feedback --scope user
 ```
 
+### Without Node or Pi: the `english-feedback` mod
+
+`mods/english-feedback` is a second, self-contained mod for people who only use Claude Code.
+It captures and displays prompts the same way, but each review is one tool-less
+`$.model.complete` call through the session's own login (Opus at low effort by default)
+instead of a Node worker, so there is nothing to `npm ci` and it installs from GitHub:
+
+```sh
+claude plugin install english-feedback --marketplace rlschuller/corrective-feedback
+```
+
+Its command is `/english` (Claude Code ships its own `/feedback`), its options are in `/config`,
+and it logs to `~/.claude/english-feedback/feedback.jsonl` in the schema below; pass that file
+to the dashboard with `--claude-log`. Do not enable both mods at once: every prompt would be
+reviewed twice. Details: [mods/english-feedback/README.md](../mods/english-feedback/README.md).
+
 ### Claude behavior and commands
 
 The mod captures only interactive composer/Remote Control input, then waits for **both prompt

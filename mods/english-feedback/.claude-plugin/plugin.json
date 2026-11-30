@@ -1,0 +1,41 @@
+{
+  "name": "english-feedback",
+  "version": "0.1.0",
+  "description": "Private English corrections for your prompts, reviewed by a separate tool-less Claude call and logged to JSONL.",
+  "author": {
+    "name": "Francisco Ganacim"
+  },
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "model": {
+      "type": "string",
+      "title": "Reviewer model",
+      "description": "Model alias or full id that reviews your prose (opus, sonnet, haiku, ...)",
+      "default": "opus"
+    },
+    "effort": {
+      "type": "string",
+      "title": "Reviewer effort",
+      "description": "How hard the reviewer thinks about each prompt",
+      "options": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "default": "low"
+    },
+    "suggestions": {
+      "type": "boolean",
+      "title": "Include suggestions",
+      "description": "Also show optional idiomatic suggestions, labelled separately from errors",
+      "default": false
+    },
+    "log_path": {
+      "type": "string",
+      "title": "Feedback log",
+      "description": "JSONL file every review is appended to (~ is your home directory)",
+      "default": "~/.claude/english-feedback/feedback.jsonl"
+    }
+  }
+}

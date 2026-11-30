@@ -7,6 +7,11 @@
       "name": "corrective-feedback",
       "source": ".",
       "description": "English corrections for your prompts, reviewed by a separate model through Pi."
+    },
+    {
+      "name": "english-feedback",
+      "source": "./mods/english-feedback",
+      "description": "The same corrections reviewed by Claude Code's own model call: no Node, no Pi."
     }
   ]
 }
