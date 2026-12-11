@@ -21,6 +21,7 @@ from review_character_counts import (JsonlFollower, error_category, ReviewCounts
 class TextTests(unittest.TestCase):
     def test_filters(self):
         for text in ["", "Thanks!", "/feedback on", " !ls", "```ts\nconst value = 1;\n```",
+                     "Thanks!\n```\nignored\n```", "https://example.org\n~~~\nignored\n~~~",
                      "> quoted document", "`someFunction()`", "https://example.org",
                      "``release`candidate``", "`dev` / `main`", "```inline``` ",
                      "https://example.org.", "https://example.org http://example.net",
@@ -28,14 +29,15 @@ class TextTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIsNone(prepare_text(text))
         cases = {
-            "Anything needs adressing?\n```ts\nconst a = 1\n```": "Anything needs adressing?",
+            "Anything needs adressing?\n```ts\nconst a = 1\n```": "Anything needs adressing?\n[code block]",
+            "Can you please add\n\n```\nignored\n```\n\nto the file?": "Can you please add\n[code block]\n\nto the file?",
             "You can commit, push to `dev` and restart the services.": "You can commit, push to `dev` and restart the services.",
             "Push to ``release`candidate`` and restart.": "Push to ``release`candidate`` and restart.",
             "\ufeffSome prose.\ufeff": "Some prose.",
             "\u0085Some prose.\u0085": "\u0085Some prose.\u0085",
             "Some prose.\n> Quoted text\nMore prose.": "Some prose.\n\nMore prose.",
             "Some prose.\r\n> Quoted text\r\nMore prose.": "Some prose.\r\r\nMore prose.",
-            "Some prose.\n~~~~py\ncode\n~~~~\nMore prose.": "Some prose.\n\nMore prose.",
+            "Some prose.\n~~~~py\ncode\n~~~~\nMore prose.": "Some prose.\n[code block]\nMore prose.",
             "See https://example.org and http://example.net.": "See https://example.org and http://example.net.",
             "Open (https://example.org/path). Then continue.": "Open (https://example.org/path). Then continue.",
             "See [the document](https://example.org/doc). Also, check `dev`.": "See [the document](https://example.org/doc). Also, check `dev`.",
@@ -144,6 +146,18 @@ class FileTests(unittest.TestCase):
             "reviewed prose could not be reconstructed", "correction excerpts do not match reconstructed prose"])
         self.assertNotIn("adressing", json.dumps(snapshot))
         self.assertNotIn("secret_code", json.dumps(snapshot))
+
+    def test_recovery_accepts_old_and_new_fence_excerpts_without_counting_the_placeholder(self):
+        text = "Please add\n\n```\nsecret_code()\n```\n\nto both file."
+        self.write_rows("session.jsonl", [{"id": "message", "message": {"role": "user", "content": text}}])
+        pi = self.write_rows("pi.jsonl", [
+            self.record(label, corrections=[{"kind": "error", "original": excerpt}])
+            for label, excerpt in [("old", "add\n\n\nto both file"), ("new", "add\n[code block]\n\nto both file")]
+        ])
+        claude = self.write_rows("claude.jsonl", [])
+        snapshot = recover_counts(pi, claude)
+        self.assertEqual(snapshot["excluded"], [])
+        self.assertEqual([r["characters"] for r in snapshot["reviews"]], [len("Please add\n\n\nto both file.")] * 2)
 
     def test_missing_logs_and_duplicate_ids(self):
         missing = self.root / "missing.jsonl"

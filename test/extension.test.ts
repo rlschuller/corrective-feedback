@@ -116,6 +116,16 @@ test("review is asynchronous, isolated, linked to persisted ID, and displayed be
   assert.match(h.widgets.at(-1)!.join("\n"), /addressing/);
 });
 
+test("review receives a code block placeholder, not the fenced code", async (t) => {
+  const h = await setup(t);
+  await h.user("Can you please add\n\n```\nignored code\n```\n\nto the configuration files?");
+  assert.equal(h.calls.length, 1);
+  assert.equal(JSON.parse(h.calls[0].context.messages[0].content), "Can you please add\n[code block]\n\nto the configuration files?");
+  h.calls[0].resolve(response([]));
+  await tick();
+  assert.deepEqual(JSON.parse(await readFile(h.log, "utf8")).corrections, []);
+});
+
 test("pending and queued reviews add no UI rows before corrections arrive", async (t) => {
   const h = await setup(t);
   await h.user();

@@ -26,8 +26,24 @@ test("cheap input filters skip acknowledgments, commands, code and oversized tex
     assert.equal(prepareText(text, 1000), undefined, text);
   }
   assert.equal(prepareText("a".repeat(1001), 1000), undefined);
-  assert.equal(prepareText("Anything needs adressing?\n```ts\nconst a = 1\n```", 1000), "Anything needs adressing?");
   assert.equal(prepareText("We should keep the main thread clean.", 1000), "We should keep the main thread clean.");
+});
+
+test("fenced code is replaced with grammatical context but never makes input reviewable by itself", () => {
+  const fence = "```ts\nconst a = 1\n```";
+  assert.equal(prepareText(`Anything needs adressing?\n${fence}`, 1000), "Anything needs adressing?\n[code block]");
+  for (const text of [fence, `${fence}\n\n${fence}`, `Thanks!\n${fence}`, `${fence}\nhttps://example.org`]) {
+    assert.equal(prepareText(text, 1000), undefined);
+  }
+  const source = prepareText(`Can you please add\n\n${fence}\n\nto the configuration files?`, 1000)!;
+  assert.equal(source, "Can you please add\n[code block]\n\nto the configuration files?");
+  const missingObject = { ...correction, original: "add\n\n\nto", corrected: "add it to" };
+  assert.throws(() => parseReview(JSON.stringify({ corrections: [missingObject] }), source), /absent from the input/);
+  const original = "add\n[code block]\n\nto";
+  const removesPlaceholder = { ...correction, original, corrected: "add it to" };
+  const preservesPlaceholder = { ...correction, original, corrected: "add\n[code block]\n\ninto" };
+  assert.deepEqual(parseReview(JSON.stringify({ corrections: [removesPlaceholder, preservesPlaceholder] }), source), [preservesPlaceholder]);
+  assert.match(reviewPrompt({ includeSuggestions: false }), /\[code block\] stands for omitted fenced code/);
 });
 
 test("inline code retains grammatical context without making code-only input reviewable", () => {

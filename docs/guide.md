@@ -210,10 +210,11 @@ register, dialect, and valid stylistic choices. Optional suggestions are off by 
 when enabled, explicitly labeled separately from errors. Feedback is probabilistic: it can
 miss a mistake or make an unnecessary suggestion. Nothing changes your original message.
 
-Fenced code, Markdown blockquotes, common acknowledgments, shell/slash commands,
-and overly long inputs are cheaply excluded before a request. Inputs containing only inline
-code and/or URLs are skipped; inline code and URLs within prose are preserved as grammatical
-context and sent to the reviewer, including adjacent punctuation.
+Fenced code is replaced with `[code block]` in the reviewer input, preserving grammatical
+context without sending the contents. Markdown blockquotes are removed, and common
+acknowledgments, shell/slash commands, and overly long inputs are skipped. Inputs containing
+only code and/or URLs are also skipped; inline code and URLs within prose are preserved as
+grammatical context and sent to the reviewer, including adjacent punctuation.
 The model is instructed not to change that code or those URLs and to ignore non-English text, quoted
 examples, pasted documents, and logs. These latter exclusions are best-effort—not a reliable
 language detector or sensitive-data filter.
@@ -399,8 +400,8 @@ transcripts: reviews with missing/unrecoverable text are excluded from both the 
 and character denominator, and the page lists exclusions by reason.
 
 Errors per page = `errors × page size / reviewed characters`, counting Unicode code points
-(including spaces/newlines), including zero-error reviews and excluding suggestions. The latest
-period may be incomplete. Dates use the system's local timezone unless you pass `--timezone`.
+(including spaces/newlines but not the `[code block]` placeholder), including zero-error reviews
+and excluding suggestions. The latest period may be incomplete. Dates use the system's local timezone unless you pass `--timezone`.
 
 Optional overrides:
 

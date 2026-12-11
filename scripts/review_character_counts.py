@@ -18,6 +18,7 @@ SPACE = f"[{JS_SPACE}]"
 LINE_START = r"(?<![^\n\r\u2028\u2029])"
 LINE_END = r"(?=[\n\r\u2028\u2029]|\Z)"
 FENCE = re.compile(LINE_START + SPACE + r"*(`{3,}|~{3,})[^\n]*\n[\s\S]*?" + LINE_START + SPACE + r"*\1[^\n]*(?:\n|\Z)")
+CODE_BLOCK_PLACEHOLDER = "[code block]"
 QUOTE = re.compile(LINE_START + SPACE + r"*>[^\n\r\u2028\u2029]*" + LINE_END)
 URL = re.compile(r"https?://[^" + JS_SPACE + r"]+")
 INLINE_CODE = re.compile(r"(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)")
@@ -48,14 +49,16 @@ def error_category(name):
     return min(found)[2] if found else "other"
 
 
-def prepare_text(text):
+def prepare_text(text, *, block_placeholders=True):
     """Reconstruct filtered prose without imposing today's input-length limit."""
     stripped = text.strip(JS_SPACE)
     if not stripped or stripped.startswith(("!", "/")):
         return None
-    prose = QUOTE.sub("", FENCE.sub("\n", text)).strip(JS_SPACE)
-    outside_context = URL.sub(" ", INLINE_CODE.sub(" ", prose))
-    if not re.search(r"[a-zA-Z]{2}", outside_context) or ACKNOWLEDGMENT.fullmatch(prose):
+    replacement = f"{CODE_BLOCK_PLACEHOLDER}\n" if block_placeholders else "\n"
+    prose = QUOTE.sub("", FENCE.sub(replacement, text)).strip(JS_SPACE)
+    without_blocks = prose.replace(CODE_BLOCK_PLACEHOLDER, "").strip(JS_SPACE) if block_placeholders else prose
+    outside_context = URL.sub(" ", INLINE_CODE.sub(" ", without_blocks))
+    if not re.search(r"[a-zA-Z]{2}", outside_context) or ACKNOWLEDGMENT.fullmatch(without_blocks):
         return None
     return prose
 
@@ -334,11 +337,16 @@ class ReviewCounts:
             review.reason = transcript.reason
         elif text is None:
             review.reason = "user message not found"
-        elif not (prose := prepare_text(text)):
+        elif not (prose := prepare_text(text, block_placeholders=False)):
             review.reason = "reviewed prose could not be reconstructed"
-        elif any(original not in prose for original in review.originals):
-            review.reason = "correction excerpts do not match reconstructed prose"
         else:
+            # Older excerpts may span a removed fence; newer ones may include its placeholder.
+            # Keep synthetic characters out of the denominator for both formats.
+            if any(original not in prose for original in review.originals):
+                with_blocks = prepare_text(text) or ""
+                if any(original not in with_blocks for original in review.originals):
+                    review.reason = "correction excerpts do not match reconstructed prose"
+                    return
             # Python len counts Unicode code points, not UTF-16 code units.
             review.reason, review.characters, review.raw_characters = None, len(prose), len(text)
 

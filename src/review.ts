@@ -1,5 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
 import type { Config } from "./config.ts";
+import { CODE_BLOCK_PLACEHOLDER } from "./text.ts";
 
 export interface Correction {
   kind: "error" | "suggestion";
@@ -16,6 +17,7 @@ Correct clear spelling, grammar, article, preposition, word-order, or idiom erro
 Ignore non-English passages, code, commands, paths, URLs, quoted examples, pasted documents/logs, and trivial acknowledgments.
 Preserve inline code verbatim and use it as context when reviewing surrounding prose: it can supply a noun, object, or destination. For example, "push to \`dev\` and restart the services" is grammatical; do not treat its destination as missing.
 Preserve URLs verbatim and use them as context too, not as prose to correct. A URL can supply a destination or follow a colon; punctuation immediately after it can end the sentence. Do not treat the URL as missing.
+${CODE_BLOCK_PLACEHOLDER} stands for omitted fenced code. It can supply an object even across line breaks: "Add\n${CODE_BLOCK_PLACEHOLDER}\nto the file" is grammatical. Do not treat it as missing or edit the placeholder itself.
 ${config.includeSuggestions ? 'You may include genuinely useful idiomatic suggestions. Use "kind":"suggestion" for optional suggestions and "kind":"error" for clear errors.' : 'Return only clear errors with "kind":"error", not optional suggestions.'}
 Return ONLY JSON: {"corrections":[{"kind":"error","original":"exact contiguous excerpt","corrected":"replacement","category":"articles","explanation":"one short explanation"}]}.
 Each original must be copied exactly from the supplied prose. No Markdown fences, praise, overall assessment, full-message rewrite, or additional fields. Return {"corrections":[]} if nothing needs correcting.`;
@@ -67,6 +69,8 @@ export function parseReview(raw: string, source: string, includeSuggestions = fa
     }
     if (!source.includes(item.original)) throw new Error("Reviewer cited an excerpt absent from the input");
     if (item.original === item.corrected || (item.kind === "suggestion" && !includeSuggestions)) continue;
+    // Do not let a correction remove or introduce a stand-in for omitted code.
+    if (item.original.split(CODE_BLOCK_PLACEHOLDER).length !== item.corrected.split(CODE_BLOCK_PLACEHOLDER).length) continue;
     const key = JSON.stringify([item.original, item.corrected]);
     if (seen.has(key)) continue;
     seen.add(key);
