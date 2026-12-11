@@ -6,6 +6,11 @@ Selective English feedback outside the main agent's context: a Pi extension and 
 mod. Reviews go through Pi's model runtime or, with the `claude-cli` provider, the official
 Claude CLI. Both hosts share the reviewer prompt, filtering, parsing, and private JSONL writer.
 
+To revise the reviewer instructions, edit [`src/prompts/review.md`](../src/prompts/review.md).
+`{{codeBlock}}` expands to the fenced-code placeholder. The `{{#if includeSuggestions}}`,
+`{{else}}`, and `{{/if}}` lines select the instructions for the two suggestion modes;
+keep each directive on its own line. Reload the Pi extension after editing the template.
+
 ## Install in Pi
 
 Requires Node.js 22.19+ and a current Pi with `agent_settled` and `modelRegistry.streamSimple`

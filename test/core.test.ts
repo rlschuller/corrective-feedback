@@ -112,6 +112,8 @@ test("prompt explicitly distinguishes errors from optional suggestions", () => {
   const withSuggestions = reviewPrompt({ includeSuggestions: true });
   assert.match(withSuggestions, /"kind":"suggestion" for optional suggestions/);
   assert.match(withSuggestions, /"kind":"error" for clear errors/);
+  assert.doesNotMatch(withSuggestions, /Return only clear errors/);
+  for (const prompt of [errorsOnly, withSuggestions]) assert.doesNotMatch(prompt, /\{\{/);
 });
 
 test("prompt preserves technical terms; UI removes terminal control sequences", () => {
