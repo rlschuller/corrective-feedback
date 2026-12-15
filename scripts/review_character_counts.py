@@ -84,7 +84,9 @@ def expand_home(path):
 
 def configured_log_path(host):
     agent_dir = expand_home(os.environ.get("PI_CODING_AGENT_DIR") or str(Path.home() / ".pi/agent"))
-    filename = "corrective-feedback.json" if host == "pi" else "claude-corrective-feedback.json"
+    if host == "codex":
+        agent_dir = expand_home(os.environ.get("CODEX_HOME") or str(Path.home() / ".codex"))
+    filename = "corrective-feedback.json" if host != "claude" else "claude-corrective-feedback.json"
     config_path = Path(os.path.abspath(expand_home(
         os.environ.get(f"{host.upper()}_CORRECTIVE_FEEDBACK_CONFIG") or os.path.join(agent_dir, filename))))
     try:
@@ -96,7 +98,7 @@ def configured_log_path(host):
     if not isinstance(value, dict):
         raise ValueError("Configuration must be an object")
     # Only logPath affects plotting; reviewer/model settings are not used here.
-    default_name = "feedback.jsonl" if host == "pi" else "claude-feedback.jsonl"
+    default_name = "feedback.jsonl" if host != "claude" else "claude-feedback.jsonl"
     log_path = value.get("logPath", str(config_path.parent / "corrective-feedback" / default_name))
     if not isinstance(log_path, str) or not log_path.strip(JS_SPACE):
         raise ValueError("logPath must be a nonempty string")
@@ -238,9 +240,10 @@ class ReviewCounts:
     available yet are resolved again once that transcript changes.
     """
 
-    def __init__(self, pi_log=None, claude_log=None):
+    def __init__(self, pi_log=None, claude_log=None, codex_log=None):
         self.sources = {"pi": Path(pi_log) if pi_log is not None else configured_log_path("pi"),
-                        "claude": Path(claude_log) if claude_log is not None else configured_log_path("claude")}
+                        "claude": Path(claude_log) if claude_log is not None else configured_log_path("claude"),
+                        "codex": Path(codex_log) if codex_log is not None else configured_log_path("codex")}
         self.logs = {host: JsonlFollower(path) for host, path in self.sources.items()}
         self.found = {host: None for host in self.sources}
         self.reviews = {host: [] for host in self.sources}
@@ -286,7 +289,8 @@ class ReviewCounts:
                     if update == "all" or review.reason == "user message not found":
                         self._resolve(review)
         for review in added:
-            self._resolve(review)
+            if review.host != "codex":
+                self._resolve(review)
         return changed
 
     def _drop(self, host):
@@ -312,10 +316,18 @@ class ReviewCounts:
             review.originals = [c["original"] for c in corrections]
             review.session_path = record.get("sessionPath")
             review.message_id = record.get("userMessageId")
+            if host == "codex":
+                # Ephemeral sessions have no transcript. The hook counts Unicode code points.
+                review.characters, review.raw_characters = record["characters"], record["rawCharacters"]
+                if any(type(n) is not int or n < 0 for n in (review.characters, review.raw_characters)):
+                    raise ValueError
+                review.session_path = review.reason = None
         except (AttributeError, KeyError, TypeError, ValueError):
             self.problems[host].append(f"Malformed review row in the {host} feedback log")
             return None
         self.ids[host].add(unique)
+        if host == "codex":
+            return review
         review.characters = review.raw_characters = review.reason = None
         if review.session_path:
             transcript = self.transcripts.get(review.session_path)
@@ -367,8 +379,8 @@ class ReviewCounts:
         return {"reviews": reviews, "excluded": excluded}
 
 
-def recover_counts(pi_log=None, claude_log=None):
-    counts = ReviewCounts(pi_log, claude_log)
+def recover_counts(pi_log=None, claude_log=None, codex_log=None):
+    counts = ReviewCounts(pi_log, claude_log, codex_log)
     counts.poll(final=True)
     errors = counts.errors()
     if errors:

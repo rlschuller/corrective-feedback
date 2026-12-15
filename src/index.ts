@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { configPath, defaults, loadConfig } from "./config.ts";
 import type { Config } from "./config.ts";
+import { codexCliUnavailable, reviewWithCodexCli } from "./codex-reviewer.ts";
 import { claudeCliUnavailable, isClaudeCli, reviewWithClaudeCli } from "./claude-cli.ts";
 import { appendRecord } from "./log.ts";
 import type { FeedbackRecord } from "./log.ts";
@@ -60,6 +61,7 @@ export default function correctiveFeedback(pi: ExtensionAPI): void {
 
   /** Why the reviewer cannot run, checked without a model call; undefined when it can. */
   async function unavailable(ctx: ExtensionContext, provider: string, id: string): Promise<string | undefined> {
+    if (provider === "codex-cli") return codexCliUnavailable(AbortSignal.timeout(30000));
     if (isClaudeCli(provider)) return claudeCliUnavailable(AbortSignal.timeout(30000));
     const model = ctx.modelRegistry.find(provider, id);
     if (!model) return `Model not found: ${provider}/${id}`;
@@ -136,8 +138,10 @@ export default function correctiveFeedback(pi: ExtensionAPI): void {
     // Deliberately detached from lifecycle handlers: no delay to the main model or settlement.
     void (async () => {
       const started = Date.now();
-      const response = isClaudeCli(snapshot.provider)
-        ? await withAbort(reviewWithClaudeCli(job.text, snapshot, controller.signal), controller.signal)
+      const cli = snapshot.provider === "codex-cli" ? reviewWithCodexCli
+        : isClaudeCli(snapshot.provider) ? reviewWithClaudeCli : undefined;
+      const response = cli
+        ? await withAbort(cli(job.text, snapshot, controller.signal), controller.signal)
         : await piReview(job, snapshot, controller.signal, started);
       if (epoch !== generation) return;
       if (controller.signal.aborted) throw new Error("Review timed out or was cancelled");
@@ -267,8 +271,8 @@ export default function correctiveFeedback(pi: ExtensionAPI): void {
         const slash = value.indexOf("/");
         const provider = value.slice(0, slash);
         const model = value.slice(slash + 1);
-        if (slash < 1 || !model || (!isClaudeCli(provider) && !ctx.modelRegistry.find(provider, model))) {
-          ctx.ui.notify("Use /feedback model provider/model-id (from Pi's model catalog, or claude-cli/opus)", "warning");
+        if (slash < 1 || !model || (provider !== "codex-cli" && !isClaudeCli(provider) && !ctx.modelRegistry.find(provider, model))) {
+          ctx.ui.notify("Use /feedback model provider/model-id (Pi model catalog, codex-cli/model-id, or claude-cli/opus)", "warning");
           return;
         }
         const reason = await unavailable(ctx, provider, model);

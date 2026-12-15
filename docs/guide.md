@@ -2,14 +2,119 @@
 
 [← Quick start](../README.md)
 
-Selective English feedback outside the main agent's context: a Pi extension and a Claude Code
-mod. Reviews go through Pi's model runtime or, with the `claude-cli` provider, the official
-Claude CLI. Both hosts share the reviewer prompt, filtering, parsing, and private JSONL writer.
+The Pi extension, Claude Code mod, and Codex hook share the reviewer instructions,
+prose filter, correction validation, and private JSONL writer.
 
 To revise the reviewer instructions, edit [`src/prompts/review.md`](../src/prompts/review.md).
 `{{codeBlock}}` expands to the fenced-code placeholder. The `{{#if includeSuggestions}}`,
 `{{else}}`, and `{{/if}}` lines select the instructions for the two suggestion modes;
 keep each directive on its own line. Reload the Pi extension after editing the template.
+
+## Use in Codex
+
+Use a recent local Codex CLI with [asynchronous command hooks](https://developers.openai.com/codex/hooks/),
+Node.js 22.19+ on PATH, and a Codex login. No npm install or Pi setup is needed.
+The hook was tested with Codex CLI 0.177.4.
+
+1. Keep this checkout in a stable location. Run `pwd` at its root to get the absolute path.
+2. Add the following to `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`), replacing
+   the example path. To limit reviews to one trusted project, use its `.codex/config.toml`.
+3. Restart Codex, open `/hooks`, and review and trust the command. Try a prompt like
+   “Is there anything that needs adressing?”
+
+```toml
+[[hooks.UserPromptSubmit]]
+[[hooks.UserPromptSubmit.hooks]]
+type = "command"
+command = 'node --experimental-strip-types "/absolute/path/to/corrective-feedback/src/codex-hook.ts"'
+async = true
+timeout = 310
+```
+
+If you distribute Codex plugins, [the manifest](../.codex-plugin/plugin.json) registers
+the same hook. Choose one installation method to avoid duplicate reviews.
+
+Each eligible prompt starts a separate review in the background. The hook returns a
+UI warning. Some clients defer or hide these warnings. The hook never sends
+feedback to the main model or blocks submission. Codex has no `/feedback` command.
+
+### Blue feedback in the Codex terminal
+
+To show corrections while you type, use the experimental custom status line in Codex
+CLI 0.177.4 with Python 3.10+. Add the following settings to the existing sections of
+`~/.codex/config.toml`, creating sections only where needed. Replace the absolute path.
+
+```toml
+[features]
+tui_extensions_statusline = true
+
+[tui]
+status_line_provider = { server = "corrective-feedback", tool = "statusline" }
+
+[mcp_servers.corrective-feedback]
+command = "python3"
+args = ["-u", "/absolute/path/to/corrective-feedback/scripts/codex_statusline.py"]
+```
+
+Restart the CLI and resume your conversation. If needed, open `/statusline`, choose
+**Choose a status line provider**, and select **Corrective feedback**. Choose the
+default provider to return to the built-in footer.
+
+The footer reads the local review log for the displayed thread. It shows the latest
+correction in blue below the draft, followed by the explanation and available status
+fields. Multiple corrections rotate every eight seconds. A clean review clears them.
+Long text can be clipped. This provider supports model, reasoning with model, current
+directory, context used, used tokens and total input/output tokens. The terminal needs
+color enabled.
+
+#### Optional Ctrl+N binding
+
+The [Codex 0.177.4 keymap](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/config/src/tui_keymap.rs)
+supports built-in actions only. To hide feedback along with transcript formatting,
+append `"--hide-in-raw"` to the provider's `args` array above. Restart Codex. **Alt+R**
+now hides the correction and switches the conversation to raw Markdown. Press again
+to restore the formatted conversation and the current correction. Reviews and logging
+continue in either mode.
+
+To use **Ctrl+N** for the same action, merge these settings into `config.toml`.
+This takes Ctrl+N away from moving down in drafts and lists. Down Arrow still works.
+
+```toml
+[tui.keymap.global]
+toggle_raw_output = ["alt-r", "ctrl-n"]
+
+[tui.keymap.editor]
+move_down = "down"
+
+[tui.keymap.list]
+move_down = "down"
+```
+
+### Codex settings and requests
+
+The hook reads `$CODEX_HOME/corrective-feedback.json` on each prompt, defaulting to
+`~/.codex/corrective-feedback.json`. Override the path with `CODEX_CORRECTIVE_FEEDBACK_CONFIG`.
+Copy [config.example.json](../config.example.json) to customize all settings, or just
+write `{"enabled": false}` to pause reviews before sending sensitive information.
+The default log is `corrective-feedback/feedback.jsonl` beside the config. It contains
+reviewer replies, corrections, usage, source identifiers and character counts. Excerpts
+can include sensitive text. Each review consumes tokens.
+
+- **Codex login** (default). In this hook, `openai-codex` and `codex-cli` both run
+  `codex exec` with the shared reviewer instructions and JSON-encoded prose on stdin.
+  The default model is `gpt-6.2-sol`. The CLI runs in an ephemeral read-only session in a
+  temporary directory with hooks, shell, web search, and apps disabled. It ignores user
+  config and adds its own agent context. It has no output-token flag. Reasoning levels
+  `off` and `minimal` map to `low`. Set `CORRECTIVE_FEEDBACK_CODEX_BIN` to override the binary.
+- **Direct Responses API**. Set `"provider": "openai"` and provide `OPENAI_API_KEY` in the
+  environment that launches Codex. This uses API billing and sends the shared instructions,
+  one JSON-encoded user message, no tools, and the configured output token limit.
+- **Claude login**. Use `{"provider":"claude-cli","model":"opus"}` to run the
+  [Claude CLI reviewer](#claude-as-the-reviewer-claude-cli).
+
+You can also use `"provider": "codex-cli"` in Pi or Claude Code to run the same Codex
+reviewer. The Claude worker loads Pi only when a Pi-backed provider is selected.
+In those two hosts, `openai-codex` continues to use Pi.
 
 ## Install in Pi
 
@@ -384,7 +489,7 @@ Controls above the chart set:
 
 - **Range:** the last 7, 30, or 90 days, the last 12 months, or all time.
 - **Group by:** day, week (starting on Monday), or month.
-- **Source:** Pi and Claude Code together, or either one alone.
+- **Source:** All hosts together, or Pi, Claude Code, or Codex alone.
 - **Page size:** the number of characters per page.
 
 Settings, including the plotted lines, are kept in the address bar (for example
@@ -397,7 +502,9 @@ only rows appended since the last check, and pushes new aggregate counts to open
 Server-Sent Events. Reviews are counted as soon as their transcript row appears. Replaced or
 truncated logs are reread from the start.
 
-The dashboard reads Pi's and Claude's configured feedback logs, finds each persisted user
+After upgrading a running dashboard, restart its Python process and refresh the page
+to see new sources. The dashboard uses the character counts saved by the Codex hook even in ephemeral sessions.
+For Pi and Claude Code, it reads the configured feedback logs, finds each persisted user
 message by its ID, and applies a Python equivalent of the extension's prose filter. It makes
 no model calls and serves only daily counts (never prompt text). It listens on `127.0.0.1`
 by default and refuses requests addressed to other host names. Keep the linked session
@@ -412,7 +519,7 @@ Optional overrides:
 
 ```sh
 ./dashboard.sh --port 9000 --timezone UTC --open
-./dashboard.sh --pi-log /path/to/pi.jsonl --claude-log /path/to/claude.jsonl
+./dashboard.sh --pi-log /path/to/pi.jsonl --claude-log /path/to/claude.jsonl --codex-log /path/to/codex.jsonl
 ```
 
 You can also run `/path/to/corrective-feedback/dashboard.sh` from any directory.

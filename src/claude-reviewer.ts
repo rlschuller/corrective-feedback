@@ -7,9 +7,10 @@ import { expandHome, parseConfig } from "./config.ts";
 import type { Config } from "./config.ts";
 import type { WorkerReply, WorkerRequest, ReviewerStatus } from "./claude-protocol.ts";
 import { claudeCliUnavailable, isClaudeCli, reviewWithClaudeCli } from "./claude-cli.ts";
+import { codexCliUnavailable, reviewWithCodexCli } from "./codex-reviewer.ts";
 import { appendRecord } from "./log.ts";
-import type { FeedbackRecord } from "./log.ts";
-import { extractText, feedbackLines, parseReview, prepareText, reviewPrompt, withAbort } from "./review.ts";
+import { finishReview, type ReviewResponse } from "./finish-review.ts";
+import { extractText, prepareText, reviewPrompt, withAbort } from "./review.ts";
 
 export function claudeConfigPath(): string {
   const agentDir = expandHome(process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent"));
@@ -74,15 +75,18 @@ export async function handleWorkerRequest(request: WorkerRequest, deps: Reviewer
   if (request.action === "review" && !text) return { status, lines: [] };
   const signal = AbortSignal.timeout(config.timeoutMs);
   const started = Date.now();
-  let response: { raw: string; responseModel?: string; usage: unknown };
-  if (isClaudeCli(config.provider)) {
+  let response: ReviewResponse;
+  if (isClaudeCli(config.provider) || config.provider === "codex-cli") {
+    const codex = config.provider === "codex-cli";
     // Uses the CLI's own login; status checks only that it starts, without a model call.
     if (request.action === "status") {
-      const reason = await withAbort((deps.claudeCliUnavailable ?? claudeCliUnavailable)(signal), signal);
+      const check = codex ? codexCliUnavailable : deps.claudeCliUnavailable ?? claudeCliUnavailable;
+      const reason = await withAbort(check(signal), signal);
       if (reason) throw new Error(reason);
       return { status, lines: [] };
     }
-    response = await withAbort((deps.reviewWithClaudeCli ?? reviewWithClaudeCli)(text!, config, signal), signal);
+    const review = codex ? reviewWithCodexCli : deps.reviewWithClaudeCli ?? reviewWithClaudeCli;
+    response = await withAbort(review(text!, config, signal), signal);
   } else {
     const runtime = await withAbort(deps.runtime(signal, config), signal);
     const model = runtime.getModel(config.provider, config.model);
@@ -100,21 +104,5 @@ export async function handleWorkerRequest(request: WorkerRequest, deps: Reviewer
     response = { raw: extractText(reply.content), responseModel: reply.responseModel, usage: reply.usage };
   }
   signal.throwIfAborted();
-  const raw = response.raw;
-  const corrections = parseReview(raw, text!, config.includeSuggestions);
-  const record: FeedbackRecord = {
-    version: 1, id: randomUUID(), timestamp: new Date().toISOString(), host: "claude-code",
-    sessionId: request.sessionId, sessionPath: request.sessionPath, userMessageId: request.userMessageId,
-    provider: config.provider, model: config.model, ...(response.responseModel ? { responseModel: response.responseModel } : {}),
-    corrections, reviewerMessages: [{ role: "assistant", content: raw }], usage: response.usage,
-    durationMs: Date.now() - started,
-  };
-  const reply: WorkerReply = { status, lines: feedbackLines(corrections) };
-  try {
-    (deps.append ?? appendRecord)(config.logPath, record);
-  } catch {
-    // Never lose valid corrections just because the local log could not be written.
-    reply.warning = "Could not write the private feedback log";
-  }
-  return reply;
+  return { status, ...finishReview("claude-code", request, config, text!, response, started, deps.append) };
 }

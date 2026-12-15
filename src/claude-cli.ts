@@ -1,13 +1,12 @@
 // Reviews through the official Claude Code CLI (`claude -p`), using its own login.
 // The reviewer prompt replaces Claude Code's default system prompt; tools, MCP servers,
 // settings (and so CLAUDE.md, hooks, and plugins), skills, and session files are all off.
-import { spawn } from "node:child_process";
+import { runCli } from "./run-cli.ts";
 import { tmpdir } from "node:os";
 import type { Config } from "./config.ts";
 import { reviewPrompt, safeLine } from "./review.ts";
 
 export const CLAUDE_CLI_PROVIDER = "claude-cli";
-const MAX_OUTPUT = 1_000_000;
 
 export function isClaudeCli(provider: string): boolean {
   return provider === CLAUDE_CLI_PROVIDER;
@@ -40,35 +39,8 @@ export interface ClaudeCliResponse {
   usage: { tokens?: unknown; costUSD?: number; rateLimits?: unknown };
 }
 
-function run(args: string[], input: string, signal: AbortSignal): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    // An empty working directory keeps the CLI's environment block short and skips git status.
-    const child = spawn(command(), args, { cwd: tmpdir(), stdio: ["pipe", "pipe", "pipe"], signal });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
-      stdout += chunk;
-      if (stdout.length > MAX_OUTPUT) child.kill();
-    });
-    child.stderr.setEncoding("utf8").on("data", (chunk: string) => { if (stderr.length < 4000) stderr += chunk; });
-    child.on("error", (error: NodeJS.ErrnoException) => {
-      if (signal.aborted) reject(signal.reason ?? new Error("Review cancelled"));
-      else if (error.code === "ENOENT") reject(new Error("Claude Code CLI not found; install it or put `claude` on PATH"));
-      else reject(error);
-    });
-    child.on("close", (code) => {
-      if (signal.aborted) reject(signal.reason ?? new Error("Review cancelled"));
-      else if (stdout.length > MAX_OUTPUT) reject(new Error("Claude CLI output is too large"));
-      else resolve({ code, stdout, stderr });
-    });
-    // Prose travels over stdin, never argv.
-    child.stdin.on("error", () => {});
-    child.stdin.end(input);
-  });
-}
-
 export async function reviewWithClaudeCli(text: string, config: Config, signal: AbortSignal): Promise<ClaudeCliResponse> {
-  const { code, stdout, stderr } = await run(claudeCliArgs(config), JSON.stringify(text), signal);
+  const { code, stdout, stderr } = await runCli(command(), tmpdir(), claudeCliArgs(config), JSON.stringify(text), signal);
   const events: Record<string, any>[] = [];
   for (const line of stdout.split("\n")) {
     if (!line.trim()) continue;
@@ -98,7 +70,7 @@ export async function reviewWithClaudeCli(text: string, config: Config, signal: 
 /** Why the CLI reviewer cannot run, checked without a model call; undefined when it can. */
 export async function claudeCliUnavailable(signal: AbortSignal): Promise<string | undefined> {
   try {
-    const { code } = await run(["--version"], "", signal);
+    const { code } = await runCli(command(), tmpdir(), ["--version"], "", signal);
     if (code !== 0) return `Claude Code CLI failed to start (exit code ${code ?? "none"})`;
   } catch (error) {
     return error instanceof Error ? error.message : "Claude Code CLI is unavailable";

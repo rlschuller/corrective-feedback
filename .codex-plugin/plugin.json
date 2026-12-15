@@ -1,0 +1,6 @@
+{
+  "name": "corrective-feedback",
+  "version": "0.1.0",
+  "description": "Private English corrections for Codex prompts.",
+  "hooks": "./hooks/codex.json"
+}

@@ -1,6 +1,6 @@
 """Serve a live local dashboard of errors per page; no original prompts are exported.
 
-The server follows Pi's and Claude's feedback logs (and the linked transcripts) by
+The server follows Pi, Claude, and Codex feedback logs (and the linked transcripts) by
 polling file metadata and parsing only appended rows, then pushes aggregate snapshots
 to open pages over Server-Sent Events. Only the Python standard library is required.
 """
@@ -23,7 +23,7 @@ from zoneinfo import ZoneInfo
 from review_character_counts import CATEGORIES, ReviewCounts
 
 PAGE = Path(__file__).resolve().with_name("dashboard.html")
-HOSTS = ("pi", "claude")
+HOSTS = ("pi", "claude", "codex")
 
 
 def local_zone():
@@ -212,6 +212,7 @@ def main():
     parser.add_argument("--interval", type=float, default=1.0, help="Seconds between checks for new log rows (default: 1)")
     parser.add_argument("--timezone", help="IANA timezone for daily buckets (default: the system's local timezone)")
     parser.add_argument("--pi-log", type=Path, help="Override Pi's configured feedback log")
+    parser.add_argument("--codex-log", type=Path, help="Override Codex's configured feedback log")
     parser.add_argument("--claude-log", type=Path, help="Override Claude's configured feedback log")
     parser.add_argument("--open", action="store_true", help="Open the dashboard in a web browser")
     args = parser.parse_args()
@@ -223,6 +224,7 @@ def main():
         counts = ReviewCounts(
             args.pi_log.expanduser().resolve() if args.pi_log else None,
             args.claude_log.expanduser().resolve() if args.claude_log else None,
+            args.codex_log.expanduser().resolve() if args.codex_log else None,
         )
     except (OSError, ValueError, KeyError) as error:
         raise SystemExit(str(error)) from None

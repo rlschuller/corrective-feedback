@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+import codex_statusline as footer
 from review_character_counts import (JsonlFollower, error_category, ReviewCounts, configured_log_path, extract_text,
                                      prepare_text, read_jsonl, recover_counts)
 
@@ -74,7 +75,8 @@ class FileTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         env = patch.dict(os.environ, {"HOME": str(self.root), "PI_CODING_AGENT_DIR": "",
                                     "PI_CORRECTIVE_FEEDBACK_CONFIG": "",
-                                    "CLAUDE_CORRECTIVE_FEEDBACK_CONFIG": ""})
+                                    "CLAUDE_CORRECTIVE_FEEDBACK_CONFIG": "",
+                                    "CODEX_HOME": "", "CODEX_CORRECTIVE_FEEDBACK_CONFIG": ""})
         env.start()
         self.addCleanup(env.stop)
 
@@ -87,6 +89,54 @@ class FileTests(unittest.TestCase):
         return {"id": identifier, "timestamp": "2026-01-01T12:00:00Z", "model": "test-model",
                 "sessionPath": str(self.root / "session.jsonl"), "userMessageId": "message",
                 "corrections": [], **overrides}
+
+    def test_codex_footer_is_live_and_scoped_to_the_displayed_thread(self):
+        with patch.object(footer, "feedback", footer.Feedback()), patch.object(footer.time, "monotonic", return_value=0) as clock:
+            tool, = footer.respond("tools/list", {})["tools"]
+            entry, = tool["_meta"]["openai/ui"]["entrypoints"]
+            self.assertEqual(entry["type"], "statusline")
+
+            def read(thread_id, mode="standard"):
+                state = {"app": {"display_mode": mode},
+                         "thread": {"id": thread_id, "model": {"display_name": "Test model"}},
+                         "config": {"statusline_items": ["model"]}}
+                resource, = footer.respond("resources/read", {
+                    "uri": entry["resourceUri"], "_meta": {"com.openai/codex-statusline-state": state},
+                })["contents"]
+                return json.loads(resource["text"])["children"]
+
+            def append(items):
+                path = configured_log_path("codex")
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with path.open("a") as stream:
+                    print(json.dumps({"host": "codex", "sessionId": "one", "corrections": items}), file=stream)
+
+            self.assertEqual(len(read("one")), 1)
+            append([{"original": "Hellow", "corrected": "Hello", "explanation": "Remove the w."},
+                    {"original": "teh", "corrected": "the", "explanation": "Swap the letters."}])
+            line, row = read("one")
+            self.assertEqual(line["props"]["color"], "#5599ff")
+            self.assertIn("“Hellow” → “Hello”", line["children"][0])
+            self.assertEqual(row["children"][0]["children"], ["Remove the w."])
+            self.assertEqual(row["children"][1]["children"], ["Test model"])
+            self.assertEqual(len(read("two")), 1)
+            self.assertEqual(read("one", "raw"), [line, row])
+            with patch.object(sys, "argv", ["codex_statusline.py", "--hide-in-raw"]):
+                hidden, = read("one", "raw")
+                self.assertEqual(hidden["children"], [row["children"][1]])
+                self.assertEqual(read("one"), [line, row])
+            clock.return_value = 8
+            self.assertIn("“teh” → “the”", read("one")[0]["children"][0])
+            append([])
+            self.assertEqual(len(read("one")), 1)
+
+    def test_codex_without_transcript(self):
+        self.assertEqual(configured_log_path("codex"), self.root / ".codex/corrective-feedback/feedback.jsonl")
+        log = self.write_rows("codex.jsonl", [self.record(sessionPath=None, characters=11, rawCharacters=15)])
+        snapshot = recover_counts(codex_log=log)
+        self.assertEqual(snapshot["reviews"][0]["host"], "codex")
+        self.assertEqual(snapshot["reviews"][0]["characters"], 11)
+        self.assertEqual(snapshot["excluded"], [])
 
     def test_config_paths(self):
         self.assertEqual(configured_log_path("pi"), self.root / ".pi/agent/corrective-feedback/feedback.jsonl")

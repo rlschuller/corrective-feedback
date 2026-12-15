@@ -5,7 +5,9 @@ import type { Correction } from "./review.ts";
 export interface FeedbackRecord {
   version: 1;
   /** Absent on existing Pi records. */
-  host?: "claude-code";
+  host?: "claude-code" | "codex";
+  characters?: number;
+  rawCharacters?: number;
   id: string;
   timestamp: string;
   sessionPath: string | null;

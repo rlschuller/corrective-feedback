@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node --experimental-strip-types \"$PLUGIN_ROOT/src/codex-hook.ts\"",
+            "async": true,
+            "timeout": 310
+          }
+        ]
+      }
+    ]
+  }
+}

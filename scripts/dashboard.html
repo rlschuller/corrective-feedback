@@ -249,7 +249,7 @@
   <header class="top">
     <div>
       <h1>Errors per page</h1>
-      <p class="subtitle" id="subtitle">Pi and Claude Code reviews</p>
+      <p class="subtitle" id="subtitle">Pi, Claude Code, and Codex reviews</p>
     </div>
     <div class="top-side">
       <div class="status" id="status" data-state="connecting" role="status"><i aria-hidden="true"></i><span>Connecting…</span></div>
@@ -287,6 +287,7 @@
         <label><input type="radio" name="source" value="all">All</label>
         <label><input type="radio" name="source" value="pi">Pi</label>
         <label><input type="radio" name="source" value="claude">Claude</label>
+        <label><input type="radio" name="source" value="codex">Codex</label>
       </div>
     </div>
     <label class="control">Page size
@@ -362,7 +363,7 @@ const SERIES = [
 ];
 const SERIES_BY_KEY = Object.fromEntries(SERIES.map((series) => [series.key, series]));
 const DAY_MS = 86400000;
-const HOST_NAMES = { all: "Pi and Claude Code", pi: "Pi", claude: "Claude Code" };
+const HOST_NAMES = { all: "Pi, Claude Code, and Codex", pi: "Pi", claude: "Claude Code", codex: "Codex" };
 
 const number = new Intl.NumberFormat();
 const fixed1 = new Intl.NumberFormat(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -392,7 +393,7 @@ function normalize(raw) {
   return {
     range: ["7", "30", "90", "365", "all"].includes(String(raw.range)) ? String(raw.range) : DEFAULTS.range,
     group: ["day", "week", "month"].includes(raw.group) ? raw.group : DEFAULTS.group,
-    source: ["all", "pi", "claude"].includes(raw.source) ? raw.source : DEFAULTS.source,
+    source: ["all", "pi", "claude", "codex"].includes(raw.source) ? raw.source : DEFAULTS.source,
     page: Number.isFinite(page) && page >= 1 && page <= 1e6 ? page : DEFAULTS.page,
     lines: typeof raw.lines === "string"
       ? SERIES.filter((series) => raw.lines.split(",").includes(series.key)).map((series) => series.key).join(",") : DEFAULTS.lines,
@@ -451,7 +452,7 @@ function computeView() {
     const key = periodStart(date, s.group);
     let period = periods[periods.length - 1];
     if (!period || period.key !== key) {
-      period = { key, start: date, end: date, reviews: 0, characters: 0, errors: 0, pi: 0, claude: 0,
+      period = { key, start: date, end: date, reviews: 0, characters: 0, errors: 0, pi: 0, claude: 0, codex: 0,
                  types: Object.fromEntries(Object.keys(TYPES).map((type) => [type, 0])) };
       periods.push(period);
     }
@@ -463,12 +464,13 @@ function computeView() {
     period.errors += day[field("errors")];
     const types = day[field("categories")] || {};
     for (const type in period.types) period.types[type] += types[type] || 0;
-    period.pi += s.source === "claude" ? 0 : day.pi_reviewed_prompts;
-    period.claude += s.source === "pi" ? 0 : day.claude_reviewed_prompts;
+    for (const host of ["pi", "claude", "codex"]) {
+      if (s.source === "all" || s.source === host) period[host] += day[host + "_reviewed_prompts"];
+    }
   }
   const rate = (errors, characters) => characters ? errors * s.page / characters : null;
   const sum = (key) => periods.reduce((total, p) => total + p[key], 0);
-  const totals = { reviews: sum("reviews"), characters: sum("characters"), errors: sum("errors"), pi: sum("pi"), claude: sum("claude"),
+  const totals = { reviews: sum("reviews"), characters: sum("characters"), errors: sum("errors"), pi: sum("pi"), claude: sum("claude"), codex: sum("codex"),
                    types: Object.fromEntries(Object.keys(TYPES).map((type) => [type, periods.reduce((total, p) => total + p.types[type], 0)])) };
   for (const p of [...periods, totals]) {
     p.pages = p.characters / s.page;
@@ -648,7 +650,7 @@ function setActive(index) {
 function showTooltip(p, x, y) {
   const tip = $("#tooltip");
   const hosts = settings.source === "all"
-    ? `<dt>Pi · Claude</dt><dd>${esc(number.format(p.pi))} · ${esc(number.format(p.claude))}</dd>` : "";
+    ? `<dt>Pi · Claude · Codex</dt><dd>${esc(number.format(p.pi))} · ${esc(number.format(p.claude))} · ${esc(number.format(p.codex))}</dd>` : "";
   const rows = geometry.lines.map((series) =>
     `<dt><span class="ln${series.dash ? " dashed" : ""}" style="--c:${series.color}"></span>${esc(series.label)}</dt><dd>${esc(rateText(p.rates[series.key]))}</dd>`);
   tip.innerHTML = `<div class="date">${esc(periodLabel(p, true))}</div>` + (p.rate == null ? `<div class="none">No reviews</div>` : `<dl>
@@ -688,7 +690,8 @@ function tableColumns() {
   ];
   if (settings.source === "all") {
     columns.push(["Pi", "pi_reviews", (p) => number.format(p.pi), (p) => p.pi],
-                 ["Claude", "claude_reviews", (p) => number.format(p.claude), (p) => p.claude]);
+                 ["Claude", "claude_reviews", (p) => number.format(p.claude), (p) => p.claude],
+                 ["Codex", "codex_reviews", (p) => number.format(p.codex), (p) => p.codex]);
   }
   return columns;
 }
@@ -702,7 +705,7 @@ function renderText() {
   $("#t-nospell").textContent = t ? rateText(t.rates.nospell) : "–";
   $("#t-nospell-note").textContent = t && t.errors ? `spelling is ${percent.format(t.types.spelling / t.errors)} of errors` : " ";
   $("#t-reviews").textContent = t ? number.format(t.reviews) : "–";
-  $("#t-hosts").textContent = t && s.source === "all" ? `Pi ${number.format(t.pi)} · Claude ${number.format(t.claude)}` : `${HOST_NAMES[s.source]} only`;
+  $("#t-hosts").textContent = t && s.source === "all" ? `Pi ${number.format(t.pi)} · Claude ${number.format(t.claude)} · Codex ${number.format(t.codex)}` : `${HOST_NAMES[s.source]} only`;
   $("#t-pages").textContent = t ? pagesText(t.pages) : "–";
   $("#t-chars").textContent = t ? `${number.format(t.characters)} characters` : " ";
   $("#t-errors").textContent = t ? number.format(t.errors) : "–";
@@ -720,7 +723,7 @@ function renderText() {
   $("#rows").innerHTML = current ? current.periods.slice().reverse().map((p) =>
     `<tr>${columns.map(([, , cell]) => `<td>${esc(cell(p))}</td>`).join("")}</tr>`).join("") : "";
 
-  $("#sources").innerHTML = data.sources.map((src) => `<li>${src.host === "pi" ? "Pi" : "Claude"} log: <code>${esc(src.path)}</code>${src.found ? "" : " (not found yet)"}</li>`).join("");
+  $("#sources").innerHTML = data.sources.map((src) => `<li>${esc(HOST_NAMES[src.host])} log: <code>${esc(src.path)}</code>${src.found ? "" : " (not found yet)"}</li>`).join("");
   const reasons = Object.entries(data.exclusions_by_reason);
   $("#reasons").innerHTML = reasons.length
     ? reasons.map(([reason, count]) => `<li>Excluded, ${esc(reason)}: ${esc(number.format(count))}</li>`).join("")

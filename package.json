@@ -1,14 +1,14 @@
 {
   "name": "pi-corrective-feedback",
   "version": "0.1.0",
-  "description": "English corrections for your Pi and Claude Code prompts, reviewed by a separate model outside the main conversation.",
+  "description": "English corrections for your Pi, Codex, and Claude Code prompts, reviewed by a separate model outside the main conversation.",
   "author": "Rodrigo Schuller (https://github.com/rlschuller)",
   "license": "MIT",
   "homepage": "https://github.com/rlschuller/corrective-feedback",
   "repository": { "type": "git", "url": "git+https://github.com/rlschuller/corrective-feedback.git" },
   "type": "module",
   "keywords": ["pi-package"],
-  "files": ["index.ts", "src", "hooks", "scripts", "dashboard.sh", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", "README.md", "docs", "config.example.json", "claude-config.example.json", "claude-keybindings.example.json"],
+  "files": ["index.ts", "src", "hooks", ".codex-plugin/plugin.json", "scripts", "dashboard.sh", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", "README.md", "docs", "config.example.json", "claude-config.example.json", "claude-keybindings.example.json"],
   "engines": { "node": ">=22.19" },
   "pi": { "extensions": ["./index.ts"] },
   "scripts": {
@@ -21,6 +21,7 @@
     "claude:typecheck": "tsc -p tsconfig.claude.json"
   },
   "peerDependencies": { "@earendil-works/pi-coding-agent": "*" },
+  "peerDependenciesMeta": { "@earendil-works/pi-coding-agent": { "optional": true } },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "0.87.1",
     "@types/node": "^22.0.0",

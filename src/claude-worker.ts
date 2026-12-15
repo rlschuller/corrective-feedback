@@ -1,5 +1,4 @@
 // One isolated, tool-free review per invocation. Prompts travel over stdin, never argv.
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { handleWorkerRequest, parseWorkerRequest } from "./claude-reviewer.ts";
 import { safeLine } from "./review.ts";
 
@@ -15,6 +14,7 @@ async function main(): Promise<void> {
     runtime: async (signal, config) => {
       // Pi owns provider credentials, OAuth refresh, and the cached model catalog.
       // Do not create a coding-agent session or discover tools, AGENTS.md, or extensions.
+      const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
       const runtime = await ModelRuntime.create({ refreshOnCreate: false, signal });
       const result = await runtime.refresh({ providers: [config.provider], allowNetwork: false, signal });
       if (result.aborted) signal.throwIfAborted();
